@@ -1,203 +1,128 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { ChevronRightIcon, ChevronLeftIcon, Trash2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Step1Participants } from './components/steps/Step1Participants';
 import { Step2Config } from './components/steps/Step2Config';
 import { PlanView } from './components/plan/PlanView';
 import { PrintView } from './components/PrintView';
+import { ConfirmDialog } from './components/shared/ConfirmDialog';
+import { ParticipantManagerDialog } from './components/manage/ParticipantManagerDialog';
+import { LocationManagerDialog } from './components/manage/LocationManagerDialog';
 import { generateGroups } from './lib/algorithm';
 import { storage } from './lib/storage';
-import type { Group, Location, LocationConfig, Moderator, Participant } from './types';
+import {
+  initState,
+  isPlanStale,
+  reducer,
+  selectSessionModerators,
+  selectSessionParticipants,
+  type Step,
+} from './state/appState';
 import { cn } from 'cn';
 
 const STEPS = ['Participants', 'Locations', 'Plan'] as const;
 
-function initFromSession<T>(key: keyof ReturnType<typeof storage.getSession>, fallback: T): T {
-  const session = storage.getSession();
-  return session ? (session[key] as unknown as T) ?? fallback : fallback;
+function isTypingTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
 export default function App() {
-  const [step, setStep] = useState<0 | 1 | 2>(() => initFromSession('step', 0));
+  const [state, dispatch] = useReducer(reducer, undefined, initState);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [locationsOpen, setLocationsOpen] = useState(false);
 
-  const [csvParticipants, setCsvParticipants] = useState<Participant[]>(() =>
-    initFromSession('csvParticipants', []),
-  );
-  const [markedModeratorIds, setMarkedModeratorIds] = useState<Set<string>>(
-    () => new Set<string>(initFromSession('markedModeratorIds', [] as string[])),
-  );
-  const [extraModerators, setExtraModerators] = useState<Moderator[]>(() =>
-    initFromSession('extraModerators', []),
-  );
-  const [savedModerators, setSavedModerators] = useState<Moderator[]>(() =>
-    storage.getModerators(),
-  );
+  const {
+    step,
+    csvParticipants,
+    markedModeratorIds,
+    extraModerators,
+    locationConfigs,
+    groups,
+    unassigned,
+    planGenerated,
+    planInputsKey,
+    savedModerators,
+    savedLocations,
+    past,
+  } = state;
 
-  const [locationConfigs, setLocationConfigs] = useState<LocationConfig[]>(() =>
-    initFromSession('locationConfigs', []),
-  );
-  const [savedLocations, setSavedLocations] = useState<Location[]>(() =>
-    storage.getLocations(),
-  );
-
-  const [groups, setGroups] = useState<Group[]>(() => initFromSession('groups', []));
-  const [unassigned, setUnassigned] = useState<string[]>(() =>
-    initFromSession('unassigned', []),
-  );
-  const [planGenerated, setPlanGenerated] = useState(() =>
-    initFromSession('planGenerated', false),
-  );
-
-  // Persist session state to localStorage whenever it changes
+  // ─── Persistence ───────────────────────────────────────────────────────────
   useEffect(() => {
     storage.setSession({
       csvParticipants,
-      markedModeratorIds: Array.from(markedModeratorIds),
+      markedModeratorIds,
       extraModerators,
       locationConfigs,
       groups,
       unassigned,
       step,
       planGenerated,
+      planInputsKey,
     });
-  }, [csvParticipants, markedModeratorIds, extraModerators, locationConfigs, groups, unassigned, step, planGenerated]);
+  }, [csvParticipants, markedModeratorIds, extraModerators, locationConfigs, groups, unassigned, step, planGenerated, planInputsKey]);
 
-  const sessionModerators = useMemo<Moderator[]>(() => {
-    const fromCSV = csvParticipants.filter(p => markedModeratorIds.has(p.id));
-    const fromCSVIds = new Set(fromCSV.map(m => m.id));
-    const extra = extraModerators.filter(m => !fromCSVIds.has(m.id));
-    return [...fromCSV, ...extra];
-  }, [csvParticipants, markedModeratorIds, extraModerators]);
+  useEffect(() => storage.setModerators(savedModerators), [savedModerators]);
+  useEffect(() => storage.setLocations(savedLocations), [savedLocations]);
 
-  const sessionParticipants = useMemo<Participant[]>(
-    () => csvParticipants.filter(p => !markedModeratorIds.has(p.id)),
-    [csvParticipants, markedModeratorIds],
-  );
-
-  function handleCSVLoad(participants: Participant[], autoMarked: Set<string>) {
-    setCsvParticipants(participants);
-    setMarkedModeratorIds(autoMarked);
-    setExtraModerators([]);
-  }
-
-  function handleEditParticipantName(id: string, newName: string) {
-    if (!newName.trim()) return;
-    setCsvParticipants(prev => prev.map(p => (p.id === id ? { ...p, name: newName.trim() } : p)));
-    setExtraModerators(prev => prev.map(m => (m.id === id ? { ...m, name: newName.trim() } : m)));
-  }
-
-  function handleAddParticipant(p: Participant) {
-    setCsvParticipants(prev => [...prev, p]);
-  }
-
-  function handleRemoveParticipant(id: string) {
-    setCsvParticipants(prev => prev.filter(x => x.id !== id));
-    setMarkedModeratorIds(prev => { const next = new Set(prev); next.delete(id); return next; });
-    setExtraModerators(prev => prev.filter(m => m.id !== id));
-    setLocationConfigs(configs =>
-      configs.map(c => ({ ...c, moderatorIds: c.moderatorIds.filter(mid => mid !== id) })),
-    );
-  }
-
-  function handleToggleModerator(id: string) {
-    setMarkedModeratorIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-        // Remove from all location configs
-        setLocationConfigs(configs =>
-          configs.map(c => ({
-            ...c,
-            moderatorIds: c.moderatorIds.filter(mid => mid !== id),
-          })),
-        );
-      } else {
-        next.add(id);
-        const p = csvParticipants.find(x => x.id === id);
-        if (p) {
-          const alreadySaved = savedModerators.some(
-            m => m.name.toLowerCase().trim() === p.name.toLowerCase().trim(),
-          );
-          if (!alreadySaved) {
-            const updated = [...savedModerators, p];
-            setSavedModerators(updated);
-            storage.setModerators(updated);
-          }
-        }
+  // ─── Undo shortcut ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        dispatch({ type: 'UNDO' });
       }
-      return next;
-    });
-  }
-
-  function handleAddExtraModerator(mod: Moderator) {
-    setExtraModerators(prev => (prev.some(m => m.id === mod.id) ? prev : [...prev, mod]));
-  }
-
-  function handleRemoveExtraModerator(id: string) {
-    setExtraModerators(prev => prev.filter(m => m.id !== id));
-    setLocationConfigs(configs =>
-      configs.map(c => ({ ...c, moderatorIds: c.moderatorIds.filter(mid => mid !== id) })),
-    );
-  }
-
-  function handleSaveNewModerator(mod: Moderator) {
-    const alreadySaved = savedModerators.some(
-      m => m.name.toLowerCase().trim() === mod.name.toLowerCase().trim(),
-    );
-    if (!alreadySaved) {
-      const updated = [...savedModerators, mod];
-      setSavedModerators(updated);
-      storage.setModerators(updated);
     }
-  }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  function handleSaveLocation(loc: Location) {
-    if (!savedLocations.some(l => l.id === loc.id)) {
-      const updated = [...savedLocations, loc];
-      setSavedLocations(updated);
-      storage.setLocations(updated);
+  // ─── Derived ───────────────────────────────────────────────────────────────
+  const markedSet = useMemo(() => new Set(markedModeratorIds), [markedModeratorIds]);
+  const sessionModerators = useMemo(() => selectSessionModerators(state), [state]);
+  const sessionParticipants = useMemo(() => selectSessionParticipants(state), [state]);
+  const stale = useMemo(() => isPlanStale(state), [state]);
+
+  const allPeople = useMemo(() => {
+    const csvIds = new Set(csvParticipants.map(p => p.id));
+    return [...csvParticipants, ...extraModerators.filter(m => !csvIds.has(m.id))];
+  }, [csvParticipants, extraModerators]);
+  const moderatorIdSet = useMemo(() => new Set(sessionModerators.map(m => m.id)), [sessionModerators]);
+
+  const placement = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of groups) {
+      const locName = savedLocations.find(l => l.id === g.locationId)?.name ?? '?';
+      const label = `${locName} · Grup ${g.number}`;
+      g.memberIds.forEach(id => map.set(id, label));
+      if (g.moderatorId) map.set(g.moderatorId, `${label} (moderator)`);
     }
-  }
+    return map;
+  }, [groups, savedLocations]);
 
-  function handleDeleteSavedLocation(id: string) {
-    const updated = savedLocations.filter(l => l.id !== id);
-    setSavedLocations(updated);
-    storage.setLocations(updated);
-  }
-
-  function handleUpdateSavedLocation(loc: Location) {
-    const updated = savedLocations.map(l => (l.id === loc.id ? loc : l));
-    setSavedLocations(updated);
-    storage.setLocations(updated);
-  }
-
+  // ─── Handlers ──────────────────────────────────────────────────────────────
   function runGenerate() {
     const result = generateGroups(sessionParticipants, sessionModerators, locationConfigs);
-    setGroups(result.groups);
-    setUnassigned(result.unassigned.map(p => p.id));
-    setPlanGenerated(true);
+    dispatch({
+      type: 'SET_PLAN',
+      plan: { groups: result.groups, unassigned: result.unassigned.map(p => p.id) },
+      generated: true,
+    });
+  }
+
+  function goTo(s: Step) {
+    dispatch({ type: 'SET_STEP', step: s });
   }
 
   function handleNext() {
-    if (step === 1) runGenerate();
-    setStep(s => Math.min(2, s + 1) as 0 | 1 | 2);
+    // Only generate the first time; afterwards keep manual edits (a banner offers regenerate).
+    if (step === 1 && !planGenerated) runGenerate();
+    goTo(Math.min(2, step + 1) as Step);
   }
 
   function handleBack() {
-    setStep(s => Math.max(0, s - 1) as 0 | 1 | 2);
-  }
-
-  function handleClearAll() {
-    if (!window.confirm('Clear all session data? This cannot be undone.')) return;
-    setCsvParticipants([]);
-    setMarkedModeratorIds(new Set());
-    setExtraModerators([]);
-    setLocationConfigs([]);
-    setGroups([]);
-    setUnassigned([]);
-    setPlanGenerated(false);
-    setStep(0);
-    storage.clearSession();
+    goTo(Math.max(0, step - 1) as Step);
   }
 
   const canProceed =
@@ -217,6 +142,43 @@ export default function App() {
         sessionModerators={sessionModerators}
       />
 
+      <ConfirmDialog
+        open={confirmClear}
+        title="Clear all session data?"
+        description="Participants, locations and the plan will be cleared. Saved moderators and locations are kept. You can undo this."
+        confirmLabel="Clear all"
+        destructive
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => {
+          dispatch({ type: 'CLEAR_ALL' });
+          setConfirmClear(false);
+        }}
+      />
+
+      <ParticipantManagerDialog
+        open={peopleOpen}
+        onOpenChange={setPeopleOpen}
+        people={allPeople}
+        moderatorIds={moderatorIdSet}
+        placement={placement}
+        onAdd={(participant, asModerator) => dispatch({ type: 'ADD_PARTICIPANT', participant, asModerator })}
+        onUpdate={participant => dispatch({ type: 'UPDATE_PARTICIPANT', participant })}
+        onRemove={id => dispatch({ type: 'REMOVE_PARTICIPANT', id })}
+        onToggleModerator={id => dispatch({ type: 'TOGGLE_MODERATOR', id })}
+      />
+
+      <LocationManagerDialog
+        open={locationsOpen}
+        onOpenChange={setLocationsOpen}
+        locationConfigs={locationConfigs}
+        savedLocations={savedLocations}
+        plan={{ groups, unassigned }}
+        onAdd={(location, levels, maxGroupSize) =>
+          dispatch({ type: 'ADD_LOCATION', location, levels, maxGroupSize })
+        }
+        onRemove={locationId => dispatch({ type: 'REMOVE_LOCATION', locationId })}
+      />
+
       <div className="min-h-screen bg-gray-50 print:hidden">
         {/* Header */}
         <header className="sticky top-0 z-10 border-b border-gray-200 bg-white shadow-sm">
@@ -229,7 +191,7 @@ export default function App() {
                 </div>
                 {(csvParticipants.length > 0 || locationConfigs.length > 0) && (
                   <button
-                    onClick={handleClearAll}
+                    onClick={() => setConfirmClear(true)}
                     className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500"
                     title="Clear all session data"
                   >
@@ -262,9 +224,7 @@ export default function App() {
                       </span>
                       {s}
                     </div>
-                    {i < STEPS.length - 1 && (
-                      <ChevronRightIcon className="size-3 text-gray-300" />
-                    )}
+                    {i < STEPS.length - 1 && <ChevronRightIcon className="size-3 text-gray-300" />}
                   </div>
                 ))}
               </div>
@@ -277,17 +237,21 @@ export default function App() {
           {step === 0 && (
             <Step1Participants
               csvParticipants={csvParticipants}
-              markedModeratorIds={markedModeratorIds}
+              markedModeratorIds={markedSet}
               savedModerators={savedModerators}
               extraModerators={extraModerators}
-              onCSVLoad={handleCSVLoad}
-              onEditParticipantName={handleEditParticipantName}
-              onToggleModerator={handleToggleModerator}
-              onAddExtraModerator={handleAddExtraModerator}
-              onRemoveExtraModerator={handleRemoveExtraModerator}
-              onSaveNewModerator={handleSaveNewModerator}
-              onAddParticipant={handleAddParticipant}
-              onRemoveParticipant={handleRemoveParticipant}
+              onCSVLoad={(participants, autoMarked) =>
+                dispatch({ type: 'LOAD_CSV', participants, autoMarked: Array.from(autoMarked) })
+              }
+              onEditParticipantName={(id, name) => {
+                const p = allPeople.find(x => x.id === id);
+                if (p && name.trim()) dispatch({ type: 'UPDATE_PARTICIPANT', participant: { ...p, name: name.trim() } });
+              }}
+              onToggleModerator={id => dispatch({ type: 'TOGGLE_MODERATOR', id })}
+              onAddExtraModerator={(moderator, save) => dispatch({ type: 'ADD_EXTRA_MODERATOR', moderator, save })}
+              onRemoveExtraModerator={id => dispatch({ type: 'REMOVE_PARTICIPANT', id })}
+              onAddParticipant={participant => dispatch({ type: 'ADD_PARTICIPANT', participant })}
+              onRemoveParticipant={id => dispatch({ type: 'REMOVE_PARTICIPANT', id })}
             />
           )}
 
@@ -296,10 +260,11 @@ export default function App() {
               locationConfigs={locationConfigs}
               savedLocations={savedLocations}
               sessionModerators={sessionModerators}
-              onConfigsChange={setLocationConfigs}
-              onSaveLocation={handleSaveLocation}
-              onDeleteSavedLocation={handleDeleteSavedLocation}
-              onUpdateSavedLocation={handleUpdateSavedLocation}
+              onAddLocation={location => dispatch({ type: 'ADD_LOCATION', location })}
+              onUpdateConfig={config => dispatch({ type: 'UPDATE_LOCATION_CONFIG', config })}
+              onRemoveConfig={locationId => dispatch({ type: 'REMOVE_LOCATION', locationId })}
+              onDeleteSavedLocation={id => dispatch({ type: 'DELETE_SAVED_LOCATION', id })}
+              onUpdateSavedLocation={location => dispatch({ type: 'UPDATE_SAVED_LOCATION', location })}
             />
           )}
 
@@ -311,10 +276,14 @@ export default function App() {
               savedLocations={savedLocations}
               participants={sessionParticipants}
               sessionModerators={sessionModerators}
-              onGroupsChange={setGroups}
-              onUnassignedChange={setUnassigned}
+              stale={stale}
+              canUndo={past.length > 0}
+              onPlanChange={plan => dispatch({ type: 'SET_PLAN', plan })}
               onRegenerate={runGenerate}
+              onUndo={() => dispatch({ type: 'UNDO' })}
               onPrint={() => window.print()}
+              onManagePeople={() => setPeopleOpen(true)}
+              onManageLocations={() => setLocationsOpen(true)}
             />
           )}
         </main>
@@ -338,7 +307,7 @@ export default function App() {
 
             {step < 2 && (
               <Button onClick={handleNext} disabled={!canProceed}>
-                {step === 1 ? 'Generate Plan' : 'Next'}
+                {step === 1 ? (planGenerated ? 'View Plan' : 'Generate Plan') : 'Next'}
                 <ChevronRightIcon className="size-4" />
               </Button>
             )}

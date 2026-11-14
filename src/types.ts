@@ -19,7 +19,14 @@ export interface Participant {
   id: string;
   name: string;
   level: Level;
+  gender?: string;
+  age?: number;
 }
+
+export type CsvField = 'name' | 'level' | 'gender' | 'age';
+
+/** CSV field -> column index (null = not mapped) */
+export type ColumnMapping = Record<CsvField, number | null>;
 
 export type Moderator = Participant;
 

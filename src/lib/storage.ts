@@ -1,4 +1,4 @@
-import type { Group, Location, LocationConfig, Moderator, Participant } from '../types';
+import type { ColumnMapping, Group, Location, LocationConfig, Moderator, Participant } from '../types';
 
 function safeGet<T>(key: string, def: T): T {
   try {
@@ -18,6 +18,13 @@ export interface SessionData {
   unassigned: string[];
   step: 0 | 1 | 2;
   planGenerated: boolean;
+  planInputsKey?: string | null;
+}
+
+export interface SavedCsvMapping {
+  headers: string[];
+  hasHeader: boolean;
+  mapping: ColumnMapping;
 }
 
 export const storage = {
@@ -31,4 +38,7 @@ export const storage = {
   setSession: (v: SessionData): void =>
     localStorage.setItem('sg:session', JSON.stringify(v)),
   clearSession: (): void => localStorage.removeItem('sg:session'),
+  getCsvMapping: (): SavedCsvMapping | null => safeGet('sg:csvMapping', null),
+  setCsvMapping: (v: SavedCsvMapping): void =>
+    localStorage.setItem('sg:csvMapping', JSON.stringify(v)),
 };

@@ -3,12 +3,14 @@ import { useDroppable } from '@dnd-kit/core';
 import { UserCogIcon, ChevronDownIcon, PlusCircleIcon, Trash2Icon } from 'lucide-react';
 import { LevelBadge } from '../LevelBadge';
 import { DraggableMember } from './DraggableMember';
-import type { Group, Moderator, Participant } from '../../types';
+import type { Group, Level, Moderator, Participant } from '../../types';
 import { cn } from 'cn';
 
 interface Props {
   group: Group;
   locationName: string;
+  /** Levels assigned to this group's location (for mismatch warnings). */
+  levels: Level[];
   participants: Participant[];
   moderators: Moderator[];
   allSessionModerators: Moderator[];
@@ -19,6 +21,7 @@ interface Props {
 export function GroupCard({
   group,
   locationName,
+  levels,
   participants,
   moderators,
   allSessionModerators,
@@ -131,7 +134,12 @@ export function GroupCard({
       {/* Members */}
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         {members.map(p => (
-          <DraggableMember key={p.id} participant={p} sourceId={group.id} />
+          <DraggableMember
+            key={p.id}
+            participant={p}
+            sourceId={group.id}
+            levelMismatch={!levels.includes(p.level)}
+          />
         ))}
         {members.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-gray-200 p-4 text-xs text-gray-400">

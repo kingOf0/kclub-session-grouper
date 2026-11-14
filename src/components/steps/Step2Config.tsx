@@ -3,16 +3,18 @@ import { PlusIcon, Trash2Icon, AlertTriangleIcon, MapPinIcon, PencilIcon, CheckI
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LevelBadge } from '../LevelBadge';
+import { LevelMultiPicker } from '../shared/LevelPicker';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { LEVELS, LEVEL_DISPLAY, type Level, type Location, type LocationConfig, type Moderator } from '../../types';
+import { LEVEL_DISPLAY, type Level, type Location, type LocationConfig, type Moderator } from '../../types';
 import { cn } from 'cn';
 
 interface Props {
   locationConfigs: LocationConfig[];
   savedLocations: Location[];
   sessionModerators: Moderator[];
-  onConfigsChange: (configs: LocationConfig[]) => void;
-  onSaveLocation: (loc: Location) => void;
+  onAddLocation: (loc: Location) => void;
+  onUpdateConfig: (config: LocationConfig) => void;
+  onRemoveConfig: (locationId: string) => void;
   onDeleteSavedLocation: (id: string) => void;
   onUpdateSavedLocation: (loc: Location) => void;
 }
@@ -34,14 +36,6 @@ function LocationCard({
   onChange: (c: LocationConfig) => void;
   onRemove: () => void;
 }) {
-  function toggleLevel(l: Level) {
-    const has = config.levels.includes(l);
-    onChange({
-      ...config,
-      levels: has ? config.levels.filter(x => x !== l) : [...config.levels, l],
-    });
-  }
-
   function toggleModerator(id: string) {
     const has = config.moderatorIds.includes(id);
     onChange({
@@ -93,30 +87,11 @@ function LocationCard({
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
           Assign levels
         </p>
-        <div className="flex flex-wrap gap-1.5">
-          {LEVELS.map(l => {
-            const selected = config.levels.includes(l);
-            const usedByOther = usedLevels.has(l) && !selected;
-            return (
-              <button
-                key={l}
-                onClick={() => toggleLevel(l)}
-                disabled={usedByOther}
-                title={usedByOther ? 'Already assigned to another location' : undefined}
-                className={cn(
-                  'rounded px-2.5 py-1 text-xs font-semibold transition-colors',
-                  selected
-                    ? 'bg-blue-600 text-white'
-                    : usedByOther
-                      ? 'cursor-not-allowed bg-gray-100 text-gray-300'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200',
-                )}
-              >
-                {LEVEL_DISPLAY[l]}
-              </button>
-            );
-          })}
-        </div>
+        <LevelMultiPicker
+          value={config.levels}
+          onChange={levels => onChange({ ...config, levels })}
+          disabledLevels={usedLevels}
+        />
       </div>
 
       {/* Moderator assignment */}
@@ -186,8 +161,9 @@ export function Step2Config({
   locationConfigs,
   savedLocations,
   sessionModerators,
-  onConfigsChange,
-  onSaveLocation,
+  onAddLocation,
+  onUpdateConfig,
+  onRemoveConfig,
   onDeleteSavedLocation,
   onUpdateSavedLocation,
 }: Props) {
@@ -219,13 +195,7 @@ export function Step2Config({
     return used;
   }
 
-  function addLocation(loc: Location) {
-    onSaveLocation(loc);
-    onConfigsChange([
-      ...locationConfigs,
-      { locationId: loc.id, levels: [], moderatorIds: [], maxGroupSize: 5 },
-    ]);
-  }
+  const addLocation = onAddLocation;
 
   function handleAddNew() {
     if (!newLocName.trim()) return;
@@ -240,13 +210,6 @@ export function Step2Config({
     setAddOpen(false);
   }
 
-  function removeConfig(locationId: string) {
-    onConfigsChange(locationConfigs.filter(c => c.locationId !== locationId));
-  }
-
-  function updateConfig(updated: LocationConfig) {
-    onConfigsChange(locationConfigs.map(c => (c.locationId === updated.locationId ? updated : c)));
-  }
 
   // Check for overlap warnings
   const overlapWarning = (() => {
@@ -373,8 +336,9 @@ export function Step2Config({
                         </button>
                         <button
                           onClick={() => onDeleteSavedLocation(loc.id)}
-                          className="shrink-0 text-gray-300 transition-colors hover:text-red-500"
-                          title="Remove from saved"
+                          disabled={alreadyAdded}
+                          className="shrink-0 text-gray-300 transition-colors hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-gray-300"
+                          title={alreadyAdded ? 'In use by this session — remove it from the session first' : 'Remove from saved'}
                         >
                           <Trash2Icon className="size-4" />
                         </button>
@@ -454,8 +418,8 @@ export function Step2Config({
               sessionModerators={sessionModerators}
               usedLevels={getUsedLevels(config.locationId)}
               usedModeratorIds={getUsedModeratorIds(config.locationId)}
-              onChange={updateConfig}
-              onRemove={() => removeConfig(config.locationId)}
+              onChange={onUpdateConfig}
+              onRemove={() => onRemoveConfig(config.locationId)}
             />
           );
         })}

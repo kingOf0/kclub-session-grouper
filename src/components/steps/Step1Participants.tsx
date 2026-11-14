@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { UploadIcon, UserCogIcon, XIcon, PlusIcon, AlertCircleIcon, Trash2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { LevelBadge } from '../LevelBadge';
-import { parseCSV } from '../../lib/csv';
+import { CsvMappingDialog } from './CsvMappingDialog';
+import { PersonForm } from '../shared/PersonForm';
+import { EMPTY_DRAFT, personFromDraft, type PersonDraft } from '../../lib/person';
 import { LEVELS, LEVEL_DISPLAY, type Level, type Moderator, type Participant } from '../../types';
 import { cn } from 'cn';
 
@@ -16,9 +17,9 @@ interface Props {
   onCSVLoad: (participants: Participant[], autoMarked: Set<string>) => void;
   onEditParticipantName: (id: string, newName: string) => void;
   onToggleModerator: (id: string) => void;
-  onAddExtraModerator: (mod: Moderator) => void;
+  /** save = also store in the saved-moderators library */
+  onAddExtraModerator: (mod: Moderator, save?: boolean) => void;
   onRemoveExtraModerator: (id: string) => void;
-  onSaveNewModerator: (mod: Moderator) => void;
   onAddParticipant: (p: Participant) => void;
   onRemoveParticipant: (id: string) => void;
 }
@@ -33,7 +34,6 @@ export function Step1Participants({
   onToggleModerator,
   onAddExtraModerator,
   onRemoveExtraModerator,
-  onSaveNewModerator,
   onAddParticipant,
   onRemoveParticipant,
 }: Props) {
@@ -41,15 +41,14 @@ export function Step1Participants({
   const [errors, setErrors] = useState<string[]>([]);
   const [draggingFile, setDraggingFile] = useState(false);
   const [addModOpen, setAddModOpen] = useState(false);
-  const [newModName, setNewModName] = useState('');
-  const [newModLevel, setNewModLevel] = useState<Level>('b1');
+  const [newModDraft, setNewModDraft] = useState<PersonDraft>(EMPTY_DRAFT);
   const [savedPickOpen, setSavedPickOpen] = useState(false);
   const [levelFilter, setLevelFilter] = useState<Level | 'all'>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [addParticipantOpen, setAddParticipantOpen] = useState(false);
-  const [newParticipantName, setNewParticipantName] = useState('');
-  const [newParticipantLevel, setNewParticipantLevel] = useState<Level>('b1');
+  const [newParticipantDraft, setNewParticipantDraft] = useState<PersonDraft>(EMPTY_DRAFT);
+  const [pendingCsv, setPendingCsv] = useState<{ text: string; fileName: string } | null>(null);
 
   const sessionModeratorIds = new Set([
     ...Array.from(markedModeratorIds),
@@ -62,20 +61,23 @@ export function Step1Participants({
   ];
 
   function handleFile(file: File) {
-    file.text().then(text => {
-      const { participants, errors: errs } = parseCSV(text);
-      setErrors(errs);
-      const autoMarked = new Set<string>(
-        participants
-          .filter(p =>
-            savedModerators.some(
-              m => m.name.toLowerCase().trim() === p.name.toLowerCase().trim(),
-            ),
-          )
-          .map(p => p.id),
-      );
-      onCSVLoad(participants, autoMarked);
-    });
+    file.text().then(text => setPendingCsv({ text, fileName: file.name }));
+    if (fileRef.current) fileRef.current.value = '';
+  }
+
+  function handleImport(participants: Participant[], errs: string[]) {
+    setPendingCsv(null);
+    setErrors(errs);
+    const autoMarked = new Set<string>(
+      participants
+        .filter(p =>
+          savedModerators.some(
+            m => m.name.toLowerCase().trim() === p.name.toLowerCase().trim(),
+          ),
+        )
+        .map(p => p.id),
+    );
+    onCSVLoad(participants, autoMarked);
   }
 
   function handleDrop(e: React.DragEvent) {
@@ -86,29 +88,18 @@ export function Step1Participants({
   }
 
   function handleAddNewModerator() {
-    if (!newModName.trim()) return;
-    const mod: Moderator = {
-      id: `manual_${Date.now()}`,
-      name: newModName.trim(),
-      level: newModLevel,
-    };
-    onAddExtraModerator(mod);
-    onSaveNewModerator(mod);
-    setNewModName('');
-    setNewModLevel('b1');
+    const mod = personFromDraft(newModDraft, `manual_${Date.now()}`);
+    if (!mod) return;
+    onAddExtraModerator(mod, true);
+    setNewModDraft(EMPTY_DRAFT);
     setAddModOpen(false);
   }
 
   function handleAddParticipant() {
-    if (!newParticipantName.trim()) return;
-    const p: Participant = {
-      id: crypto.randomUUID(),
-      name: newParticipantName.trim(),
-      level: newParticipantLevel,
-    };
+    const p = personFromDraft(newParticipantDraft, crypto.randomUUID());
+    if (!p) return;
     onAddParticipant(p);
-    setNewParticipantName('');
-    setNewParticipantLevel('b1');
+    setNewParticipantDraft(EMPTY_DRAFT);
     setAddParticipantOpen(false);
   }
 
@@ -118,6 +109,9 @@ export function Step1Participants({
     levelFilter === 'all'
       ? csvParticipants
       : csvParticipants.filter(p => p.level === levelFilter);
+
+  const showGender = csvParticipants.some(p => p.gender);
+  const showAge = csvParticipants.some(p => p.age !== undefined);
 
   const levelCounts = LEVELS.reduce(
     (acc, l) => {
@@ -150,7 +144,9 @@ export function Step1Participants({
           {csvParticipants.length > 0 ? 'Re-upload CSV' : 'Upload CSV'}
         </p>
         <p className="mt-1 text-sm text-gray-500">Drop file here or click to browse</p>
-        <p className="mt-1 text-xs text-gray-400">Columns: name, english_level</p>
+        <p className="mt-1 text-xs text-gray-400">
+          Any column order — you&apos;ll map name, level, gender and age next
+        </p>
         <input
           ref={fileRef}
           type="file"
@@ -160,6 +156,15 @@ export function Step1Participants({
         />
       </div>
 
+      {pendingCsv && (
+        <CsvMappingDialog
+          text={pendingCsv.text}
+          fileName={pendingCsv.fileName}
+          onCancel={() => setPendingCsv(null)}
+          onImport={handleImport}
+        />
+      )}
+
       {/* Add participant dialog — always available */}
       <Dialog open={addParticipantOpen} onOpenChange={setAddParticipantOpen}>
         <DialogContent>
@@ -167,34 +172,12 @@ export function Step1Participants({
             <DialogTitle>Add Participant</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-gray-700">Name</label>
-              <Input
-                value={newParticipantName}
-                onChange={e => setNewParticipantName(e.target.value)}
-                placeholder="Participant name"
-                onKeyDown={e => e.key === 'Enter' && handleAddParticipant()}
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-gray-700">Level</label>
-              <div className="flex flex-wrap gap-2">
-                {LEVELS.map(l => (
-                  <button
-                    key={l}
-                    onClick={() => setNewParticipantLevel(l)}
-                    className={cn(
-                      'rounded px-3 py-1 text-sm font-medium transition-colors',
-                      newParticipantLevel === l
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200',
-                    )}
-                  >
-                    {LEVEL_DISPLAY[l]}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PersonForm
+              value={newParticipantDraft}
+              onChange={setNewParticipantDraft}
+              onSubmit={handleAddParticipant}
+              namePlaceholder="Participant name"
+            />
             <Button onClick={handleAddParticipant} className="w-full">
               Add Participant
             </Button>
@@ -277,6 +260,12 @@ export function Step1Participants({
                   <tr>
                     <th className="px-3 py-2 text-left font-medium text-gray-600">Name</th>
                     <th className="px-3 py-2 text-left font-medium text-gray-600">Level</th>
+                    {showGender && (
+                      <th className="px-3 py-2 text-left font-medium text-gray-600">Gender</th>
+                    )}
+                    {showAge && (
+                      <th className="px-3 py-2 text-left font-medium text-gray-600">Age</th>
+                    )}
                     <th className="px-3 py-2 text-center font-medium text-gray-600">Moderator</th>
                     <th className="w-8 px-2 py-2" />
                   </tr>
@@ -324,6 +313,16 @@ export function Step1Participants({
                         <td className="px-3 py-2">
                           <LevelBadge level={p.level} />
                         </td>
+                        {showGender && (
+                          <td className="px-3 py-2 text-gray-700">
+                            {p.gender ?? <span className="text-gray-300">—</span>}
+                          </td>
+                        )}
+                        {showAge && (
+                          <td className="px-3 py-2 text-gray-700 tabular-nums">
+                            {p.age ?? <span className="text-gray-300">—</span>}
+                          </td>
+                        )}
                         <td className="px-3 py-2 text-center">
                           <button
                             onClick={() => onToggleModerator(p.id)}
@@ -440,38 +439,12 @@ export function Step1Participants({
                     <DialogTitle>New Moderator</DialogTitle>
                   </DialogHeader>
                   <div className="space-y-4">
-                    <div>
-                      <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                        Name
-                      </label>
-                      <Input
-                        value={newModName}
-                        onChange={e => setNewModName(e.target.value)}
-                        placeholder="Moderator name"
-                        onKeyDown={e => e.key === 'Enter' && handleAddNewModerator()}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                        Level
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        {LEVELS.map(l => (
-                          <button
-                            key={l}
-                            onClick={() => setNewModLevel(l)}
-                            className={cn(
-                              'rounded px-3 py-1 text-sm font-medium transition-colors',
-                              newModLevel === l
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200',
-                            )}
-                          >
-                            {LEVEL_DISPLAY[l]}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <PersonForm
+                      value={newModDraft}
+                      onChange={setNewModDraft}
+                      onSubmit={handleAddNewModerator}
+                      namePlaceholder="Moderator name"
+                    />
                     <Button onClick={handleAddNewModerator} className="w-full">
                       Add Moderator
                     </Button>
