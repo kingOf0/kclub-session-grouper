@@ -6,7 +6,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   EMPTY_MAPPING,
   buildParticipants,
-  normalizeAge,
   normalizeLevel,
   readCSV,
 } from '../../lib/csv';
@@ -102,7 +101,6 @@ export function CsvMappingDialog({ text, fileName, onCancel, onImport }: Props) 
   function isInvalid(field: CsvField, value: string | undefined) {
     if (field === 'name') return !value;
     if (field === 'level') return normalizeLevel(value) === null;
-    if (field === 'age') return normalizeAge(value) === null;
     return false;
   }
 

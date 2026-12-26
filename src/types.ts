@@ -20,7 +20,8 @@ export interface Participant {
   name: string;
   level: Level;
   gender?: string;
-  age?: number;
+  /** Free text, so ranges like "18-25" are allowed. */
+  age?: string;
 }
 
 export type CsvField = 'name' | 'level' | 'gender' | 'age';

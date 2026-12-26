@@ -2,6 +2,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { AlertTriangleIcon, GripVerticalIcon, UserCogIcon } from 'lucide-react';
 import { LevelBadge } from '../LevelBadge';
+import { PersonDetails } from './PersonDetails';
 import type { Participant } from '../../types';
 import { cn } from 'cn';
 
@@ -45,6 +46,7 @@ export function DraggableMember({ participant, sourceId, disabled, levelMismatch
           <AlertTriangleIcon className="size-3.5 text-amber-500" />
         </span>
       )}
+      <PersonDetails person={participant} />
       <LevelBadge level={participant.level} />
     </div>
   );
@@ -71,6 +73,7 @@ export function DraggableModerator({ moderator }: { moderator: Participant }) {
     >
       <UserCogIcon className="size-3.5 text-blue-500" />
       <span className="font-medium text-gray-900">{moderator.name}</span>
+      <PersonDetails person={moderator} />
       <LevelBadge level={moderator.level} />
     </div>
   );
@@ -85,6 +88,7 @@ export function MemberCardOverlay({ participant, moderator }: { participant: Par
         <GripVerticalIcon className="size-3.5 shrink-0 text-gray-300" />
       )}
       <span className="flex-1 font-medium text-gray-900">{participant.name}</span>
+      <PersonDetails person={participant} />
       <LevelBadge level={participant.level} />
     </div>
   );

@@ -42,11 +42,9 @@ export function PersonForm({ value, onChange, onSubmit, namePlaceholder = 'Name'
             Age <span className="font-normal text-gray-400">(optional)</span>
           </label>
           <Input
-            type="number"
-            min={1}
             value={value.age}
             onChange={e => set('age', e.target.value)}
-            placeholder="Age"
+            placeholder="e.g. 25 or 18-25"
           />
         </div>
       </div>

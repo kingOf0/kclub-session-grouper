@@ -3,6 +3,7 @@ import { useDroppable } from '@dnd-kit/core';
 import { UserCogIcon, ChevronDownIcon, PlusCircleIcon, Trash2Icon } from 'lucide-react';
 import { LevelBadge } from '../LevelBadge';
 import { DraggableMember } from './DraggableMember';
+import { PersonDetails } from './PersonDetails';
 import type { Group, Level, Moderator, Participant } from '../../types';
 import { cn } from 'cn';
 
@@ -86,6 +87,7 @@ export function GroupCard({
           {moderator ? (
             <>
               <span className="font-medium text-gray-900">{moderator.name}</span>
+              <PersonDetails person={moderator} />
               <LevelBadge level={moderator.level} />
               <span className="ml-auto text-xs text-gray-400">Moderatör</span>
             </>
@@ -120,6 +122,7 @@ export function GroupCard({
                   )}
                 >
                   <span className="font-medium text-gray-900">{m.name}</span>
+                  <PersonDetails person={m} />
                   <LevelBadge level={m.level} />
                   {m.id === group.moderatorId && (
                     <span className="ml-auto text-xs text-blue-600">current</span>

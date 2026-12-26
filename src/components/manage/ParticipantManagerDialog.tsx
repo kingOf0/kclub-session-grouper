@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { LevelBadge } from '../LevelBadge';
 import { PersonForm } from '../shared/PersonForm';
-import { EMPTY_DRAFT, draftFromPerson, personFromDraft, type PersonDraft } from '../../lib/person';
+import { EMPTY_DRAFT, draftFromPerson, personDetails, personFromDraft, type PersonDraft } from '../../lib/person';
 import type { Participant } from '../../types';
 import { cn } from 'cn';
 
@@ -190,7 +190,7 @@ export function ParticipantManagerDialog({
               );
             }
 
-            const extras = [p.gender, p.age].filter(Boolean).join(' · ');
+            const extras = personDetails(p);
             return (
               <div
                 key={p.id}

@@ -3,24 +3,13 @@ import type { ColumnMapping, Level, Participant } from '../types';
 
 export const EMPTY_MAPPING: ColumnMapping = { name: null, level: null, gender: null, age: null };
 
-const MIN_AGE = 5;
-const MAX_AGE = 100;
-
 export function normalizeLevel(raw: string | undefined): Level | null {
   const l = (raw ?? '').toLowerCase().trim();
   return ['a1', 'a2', 'b1', 'b2', 'c1', 'c2'].includes(l) ? (l as Level) : null;
 }
 
-/** Returns undefined for empty input, null for invalid input. */
-export function normalizeAge(raw: string | undefined): number | null | undefined {
-  const s = (raw ?? '').trim();
-  if (!s) return undefined;
-  if (!/^\d+$/.test(s)) return null;
-  const n = parseInt(s, 10);
-  return n >= MIN_AGE && n <= MAX_AGE ? n : null;
-}
-
-export function normalizeGender(raw: string | undefined): string | undefined {
+/** Trims free text (gender, age); undefined when empty. */
+export function normalizeText(raw: string | undefined): string | undefined {
   const s = (raw ?? '').trim();
   return s || undefined;
 }
@@ -95,16 +84,11 @@ export function buildParticipants(
 
     const p: Participant = { id, name, level };
 
-    const gender = normalizeGender(cell(row, mapping.gender));
+    const gender = normalizeText(cell(row, mapping.gender));
     if (gender) p.gender = gender;
 
-    const rawAge = cell(row, mapping.age);
-    const age = normalizeAge(rawAge);
-    if (age === null) {
-      errors.push(`Row ${line}: invalid age "${rawAge}" for "${name}" (ignored)`);
-    } else if (age !== undefined) {
-      p.age = age;
-    }
+    const age = normalizeText(cell(row, mapping.age));
+    if (age) p.age = age;
 
     participants.push(p);
   });
