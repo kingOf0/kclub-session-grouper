@@ -32,7 +32,8 @@ if [[ $FORCE -eq 0 && -n "$(git status --porcelain)" ]]; then
 fi
 
 echo "==> Checking remote access"
-if ! $SSH "$TARGET" "test -d '$REMOTE_DIR' && test -w '$REMOTE_DIR'"; then
+# Single command only: the bastion's shell would split "a && b" and run b itself.
+if ! $SSH "$TARGET" "test -w '$REMOTE_DIR'"; then
   echo "Cannot reach or write $REMOTE_DIR on $TARGET" >&2
   [[ -n $DRY ]] || exit 1
   echo "(continuing because --dry-run)" >&2
